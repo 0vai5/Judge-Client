@@ -149,18 +149,31 @@ export default function GeminiVoiceTest() {
     outputCtxRef.current = outputCtx;
     nextPlayTimeRef.current = outputCtx.currentTime;
 
-    const session = await ai.live.connect({
-      model: GEMINI_LIVE_MODEL,
-      config: {
-        responseModalities: [Modality.AUDIO],
-        tools: [askClarifyingQuestionTool],
-        systemInstruction: SYSTEM_INSTRUCTION,
+const session = await ai.live.connect({
+  model: GEMINI_LIVE_MODEL,
+  config: {
+    responseModalities: [Modality.AUDIO],
+    tools: [askClarifyingQuestionTool],
+    systemInstruction: SYSTEM_INSTRUCTION,
+    // --- Step: force the model to actually consider calling the tool ---
+    // AUTO lets the model ignore the tool entirely, which is what's happening now.
+    // ANY forces it to pick from the declared functions when it decides to act,
+    // rather than defaulting to a plain audio reply every time.
+    toolConfig: {
+      functionCallingConfig: {
+        mode: "ANY",
+        allowedFunctionNames: ["ask_clarifying_question"],
       },
-      callbacks: {
-        onopen: () => setStatus("connected"),
-        onmessage: (message: LiveServerMessage) => {
-          const rawFunctionCalls: FunctionCall[] | undefined =
-            message.toolCall?.functionCalls;
+    },
+  },
+  callbacks: {
+    onopen: () => setStatus("connected"),
+    onmessage: (message: LiveServerMessage) => {
+      // --- Step: temporary raw log to confirm message shape while debugging ---
+      console.log("RAW MESSAGE:", JSON.stringify(message, null, 2));
+
+      const rawFunctionCalls: FunctionCall[] | undefined =
+        message.toolCall?.functionCalls;
 
           if (Array.isArray(rawFunctionCalls) && rawFunctionCalls.length > 0) {
             const validatedQuestions: ClarifyingQuestionArgs[] = [];

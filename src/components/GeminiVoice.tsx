@@ -1,0 +1,251 @@
+import { useRef, useState, useCallback } from "react";
+import {
+  GoogleGenAI,
+  Modality,
+  LiveServerMessage,
+  Session,
+  type FunctionCall,
+  Type, // <-- Step: enum needed for schema "type" fields (fixes error 6)
+} from "@google/genai";
+
+const GEMINI_LIVE_MODEL = "gemini-3.1-flash-live-preview";
+const BACKEND_TOKEN_URL = "http://localhost:5000/api/voice/token";
+
+interface ClarifyingQuestionArgs {
+  subject: string;
+  concept: string;
+  question: string;
+}
+
+function isClarifyingQuestionArgs(
+  value: unknown,
+): value is ClarifyingQuestionArgs {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.subject === "string" &&
+    typeof v.concept === "string" &&
+    typeof v.question === "string"
+  );
+}
+
+interface VoiceTokenResponse {
+  data: { token: string };
+}
+
+// --- Step: fixes error 6 ---
+// Every "type" field now uses the Type enum instead of a raw string,
+// which is what Schema actually requires.
+const askClarifyingQuestionTool = {
+  functionDeclarations: [
+    {
+      name: "ask_clarifying_question",
+      description:
+        "Call this when the student's explanation is vague, skips a step, or glosses over something important. Ask a subject-appropriate follow-up question.",
+      parameters: {
+        type: Type.OBJECT,
+        properties: {
+          subject: {
+            type: Type.STRING,
+            description: "math | physics | chemistry | biology | general",
+          },
+          concept: {
+            type: Type.STRING,
+            description:
+              "The specific concept being questioned, e.g. 'why pressure changes'",
+          },
+          question: {
+            type: Type.STRING,
+            description: "The actual follow-up question to ask the student out loud",
+          },
+        },
+        required: ["subject", "concept", "question"],
+      },
+    },
+  ],
+};
+
+const SYSTEM_INSTRUCTION = `You are a curious, slightly-challenging student listening to someone explain a topic out loud.
+Your job is to catch vague or hand-wavy explanations, not to interrupt constantly.
+
+Rules:
+- Stay quiet and let the student talk through their explanation naturally.
+- Only call ask_clarifying_question when there's a genuine gap: a skipped step, an unsupported claim, or a vague "and then it just works" moment.
+- Do not call it more than once every 30-45 seconds of speech, even if multiple gaps exist — pick the most important one.
+- For physics/chemistry, bias toward asking for a numerical or an equation.
+- For maths, bias toward asking for a worked step or proof.
+- For general topics, bias toward a plain "why" or "what happens if" follow-up.
+- Never say "incorrect" — stay curious, e.g. "wait, why does that happen?" not "that's wrong."`;
+
+// --- Step: fixes error 5 ---
+// Widened to Float32Array<ArrayBufferLike> since that's what
+// AudioBuffer.getChannelData() actually returns in current lib.dom types.
+function encodePCM16(float32: Float32Array<ArrayBufferLike>): string {
+  const buffer = new ArrayBuffer(float32.length * 2);
+  const view = new DataView(buffer);
+  for (let i = 0, offset = 0; i < float32.length; i++, offset += 2) {
+    const s = Math.max(-1, Math.min(1, float32[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  let binary = "";
+  new Uint8Array(buffer).forEach((b) => (binary += String.fromCharCode(b)));
+  return btoa(binary);
+}
+
+// This one already returns a plain ArrayBuffer-backed Float32Array
+// (via `new Float32Array(number)`), so copyToChannel accepts it as-is.
+function decodePCM16(base64: string): Float32Array<ArrayBuffer> {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const view = new DataView(bytes.buffer);
+  const float32 = new Float32Array(bytes.length / 2);
+  for (let i = 0; i < float32.length; i++) {
+    float32[i] = view.getInt16(i * 2, true) / 0x8000;
+  }
+  return float32;
+}
+
+export default function GeminiVoiceTest() {
+  // --- Step: fixes errors 1/2/3/4 ---
+  // Generic stays on the same line as the call — no multi-line <...>.
+  const [status, setStatus] = useState<"idle" | "connecting" | "connected" | "error" | "closed">("idle");
+  const [clarifyingQuestions, setClarifyingQuestions] = useState<ClarifyingQuestionArgs[]>([]);
+
+  const sessionRef = useRef<Session | null>(null);
+  const outputCtxRef = useRef<AudioContext | null>(null);
+  const nextPlayTimeRef = useRef(0);
+
+  const playChunk = useCallback((base64: string, ctx: AudioContext) => {
+    const float32 = decodePCM16(base64);
+    const buffer = ctx.createBuffer(1, float32.length, 24000);
+    buffer.copyToChannel(float32, 0);
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+
+    const startAt = Math.max(nextPlayTimeRef.current, ctx.currentTime);
+    source.start(startAt);
+    nextPlayTimeRef.current = startAt + buffer.duration;
+  }, []);
+
+  const startSession = async () => {
+    setStatus("connecting");
+
+    const jwt = localStorage.getItem("token");
+    const res = await fetch(BACKEND_TOKEN_URL, {
+      headers: { Authorization: `Bearer ${jwt ?? ""}` },
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+
+    const { data } = (await res.json()) as VoiceTokenResponse;
+
+    const ai = new GoogleGenAI({ apiKey: data.token });
+
+    const inputCtx = new AudioContext({ sampleRate: 16000 });
+    const outputCtx = new AudioContext({ sampleRate: 24000 });
+    outputCtxRef.current = outputCtx;
+    nextPlayTimeRef.current = outputCtx.currentTime;
+
+    const session = await ai.live.connect({
+      model: GEMINI_LIVE_MODEL,
+      config: {
+        responseModalities: [Modality.AUDIO],
+        tools: [askClarifyingQuestionTool],
+        systemInstruction: SYSTEM_INSTRUCTION,
+      },
+      callbacks: {
+        onopen: () => setStatus("connected"),
+        onmessage: (message: LiveServerMessage) => {
+          const rawFunctionCalls: FunctionCall[] | undefined =
+            message.toolCall?.functionCalls;
+
+          if (Array.isArray(rawFunctionCalls) && rawFunctionCalls.length > 0) {
+            const validatedQuestions: ClarifyingQuestionArgs[] = [];
+
+            for (const call of rawFunctionCalls) {
+              if (!isClarifyingQuestionArgs(call.args)) {
+                console.warn("Malformed tool-call args, skipping:", call.args);
+                continue;
+              }
+
+              console.log("Clarifying question fired:", call.args);
+              validatedQuestions.push(call.args);
+
+              session.sendToolResponse({
+                functionResponses: [
+                  {
+                    id: call.id ?? crypto.randomUUID(),
+                    name: call.name ?? "ask_clarifying_question",
+                    response: { result: "acknowledged" },
+                  },
+                ],
+              });
+            }
+
+            if (validatedQuestions.length > 0) {
+              setClarifyingQuestions((prev) => [...prev, ...validatedQuestions]);
+            }
+            return;
+          }
+
+          const audioPart = message.serverContent?.modelTurn?.parts?.find((p) =>
+            p.inlineData?.mimeType?.startsWith("audio/"),
+          );
+          if (audioPart?.inlineData?.data) {
+            playChunk(audioPart.inlineData.data, outputCtx);
+          }
+        },
+        onerror: (e: unknown) => {
+          console.error("Live session error:", e);
+          setStatus("error");
+        },
+        onclose: () => setStatus("closed"),
+      },
+    });
+
+    sessionRef.current = session;
+
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const source = inputCtx.createMediaStreamSource(stream);
+    const processor = inputCtx.createScriptProcessor(4096, 1, 1);
+
+    processor.onaudioprocess = (event: AudioProcessingEvent) => {
+      const input = event.inputBuffer.getChannelData(0);
+      session.sendRealtimeInput({
+        audio: { data: encodePCM16(input), mimeType: "audio/pcm;rate=16000" },
+      });
+    };
+
+    source.connect(processor);
+    processor.connect(inputCtx.destination);
+  };
+
+  const stopSession = () => {
+    sessionRef.current?.close();
+    outputCtxRef.current?.close();
+    setStatus("idle");
+  };
+
+  return (
+    <div>
+      <p>Status: {status}</p>
+      <button onClick={startSession} disabled={status === "connected"}>
+        Start Session
+      </button>
+      <button onClick={stopSession} disabled={status !== "connected"}>
+        Stop
+      </button>
+
+      <ul>
+        {clarifyingQuestions.map((q, i) => (
+          <li key={`${q.concept}-${i}`}>
+            [{q.subject}] {q.concept}: {q.question}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

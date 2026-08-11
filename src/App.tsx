@@ -1,9 +1,9 @@
-import { Button } from "@/components/ui/button"
+import GeminiVoiceTest from "./components/GeminiVoice";
 
 function App() {
   return (
     <div className="flex min-h-svh flex-col items-center justify-center">
-      <Button>Click me</Button>
+     <GeminiVoiceTest />
     </div>
   )
 }

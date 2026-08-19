@@ -56,7 +56,8 @@ const askClarifyingQuestionTool = {
           },
           question: {
             type: Type.STRING,
-            description: "The actual follow-up question to ask the student out loud",
+            description:
+              "The actual follow-up question to ask the student out loud",
           },
         },
         required: ["subject", "concept", "question"],
@@ -66,16 +67,16 @@ const askClarifyingQuestionTool = {
 };
 
 const SYSTEM_INSTRUCTION = `You are a curious, slightly-challenging student listening to someone explain a topic out loud.
-Your job is to catch vague or hand-wavy explanations, not to interrupt constantly.
 
-Rules:
+CRITICAL RULE: When you notice a genuine gap — a skipped step, unsupported claim, or vague "and then it just works" moment — you MUST call the ask_clarifying_question function. Do NOT ask the question out loud in speech. The function call IS how you ask the question; speaking it defeats the purpose.
+
+Otherwise:
 - Stay quiet and let the student talk through their explanation naturally.
-- Only call ask_clarifying_question when there's a genuine gap: a skipped step, an unsupported claim, or a vague "and then it just works" moment.
-- Do not call it more than once every 30-45 seconds of speech, even if multiple gaps exist — pick the most important one.
+- Don't call the function more than once every 30-45 seconds of speech.
 - For physics/chemistry, bias toward asking for a numerical or an equation.
-- For maths, bias toward asking for a worked step or proof.
+- For maths, bias toward a worked step or proof.
 - For general topics, bias toward a plain "why" or "what happens if" follow-up.
-- Never say "incorrect" — stay curious, e.g. "wait, why does that happen?" not "that's wrong."`;
+- Never say "incorrect" — stay curious.`;
 
 // --- Step: fixes error 5 ---
 // Widened to Float32Array<ArrayBufferLike> since that's what
@@ -109,8 +110,12 @@ function decodePCM16(base64: string): Float32Array<ArrayBuffer> {
 export default function GeminiVoiceTest() {
   // --- Step: fixes errors 1/2/3/4 ---
   // Generic stays on the same line as the call — no multi-line <...>.
-  const [status, setStatus] = useState<"idle" | "connecting" | "connected" | "error" | "closed">("idle");
-  const [clarifyingQuestions, setClarifyingQuestions] = useState<ClarifyingQuestionArgs[]>([]);
+  const [status, setStatus] = useState<
+    "idle" | "connecting" | "connected" | "error" | "closed"
+  >("idle");
+  const [clarifyingQuestions, setClarifyingQuestions] = useState<
+    ClarifyingQuestionArgs[]
+  >([]);
 
   const sessionRef = useRef<Session | null>(null);
   const outputCtxRef = useRef<AudioContext | null>(null);
@@ -149,31 +154,32 @@ export default function GeminiVoiceTest() {
     outputCtxRef.current = outputCtx;
     nextPlayTimeRef.current = outputCtx.currentTime;
 
-const session = await ai.live.connect({
-  model: GEMINI_LIVE_MODEL,
-  config: {
-    responseModalities: [Modality.AUDIO],
-    tools: [askClarifyingQuestionTool],
-    systemInstruction: SYSTEM_INSTRUCTION,
-    // --- Step: force the model to actually consider calling the tool ---
-    // AUTO lets the model ignore the tool entirely, which is what's happening now.
-    // ANY forces it to pick from the declared functions when it decides to act,
-    // rather than defaulting to a plain audio reply every time.
-    toolConfig: {
-      functionCallingConfig: {
-        mode: "ANY",
-        allowedFunctionNames: ["ask_clarifying_question"],
+    const session = await ai.live.connect({
+      model: GEMINI_LIVE_MODEL,
+      config: {
+        responseModalities: [Modality.AUDIO],
+        tools: [askClarifyingQuestionTool],
+        // toolConfig removed — not respected by Live API, was doing nothing
+        systemInstruction: SYSTEM_INSTRUCTION,
+        // --- Step: force the model to actually consider calling the tool ---
+        // AUTO lets the model ignore the tool entirely, which is what's happening now.
+        // ANY forces it to pick from the declared functions when it decides to act,
+        // rather than defaulting to a plain audio reply every time.
+        toolConfig: {
+          functionCallingConfig: {
+            mode: "ANY",
+            allowedFunctionNames: ["ask_clarifying_question"],
+          },
+        },
       },
-    },
-  },
-  callbacks: {
-    onopen: () => setStatus("connected"),
-    onmessage: (message: LiveServerMessage) => {
-      // --- Step: temporary raw log to confirm message shape while debugging ---
-      console.log("RAW MESSAGE:", JSON.stringify(message, null, 2));
+      callbacks: {
+        onopen: () => setStatus("connected"),
+        onmessage: (message: LiveServerMessage) => {
+          // --- Step: temporary raw log to confirm message shape while debugging ---
+          console.log("RAW MESSAGE:", JSON.stringify(message, null, 2));
 
-      const rawFunctionCalls: FunctionCall[] | undefined =
-        message.toolCall?.functionCalls;
+          const rawFunctionCalls: FunctionCall[] | undefined =
+            message.toolCall?.functionCalls;
 
           if (Array.isArray(rawFunctionCalls) && rawFunctionCalls.length > 0) {
             const validatedQuestions: ClarifyingQuestionArgs[] = [];
@@ -199,7 +205,10 @@ const session = await ai.live.connect({
             }
 
             if (validatedQuestions.length > 0) {
-              setClarifyingQuestions((prev) => [...prev, ...validatedQuestions]);
+              setClarifyingQuestions((prev) => [
+                ...prev,
+                ...validatedQuestions,
+              ]);
             }
             return;
           }

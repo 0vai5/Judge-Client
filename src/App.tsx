@@ -1,11 +1,15 @@
-import GeminiVoiceTest from "./components/GeminiVoice";
+import AppRouter from "@/routes/AppRoutes";
+import { useAuthStore } from "@/store/auth.store";
+import { useEffect } from "react";
 
-function App() {
-  return (
-    <div className="flex min-h-svh flex-col items-center justify-center">
-     <GeminiVoiceTest />
-    </div>
-  )
-}
+const App = () => {
+  const hydrate = useAuthStore((state) => state.hydrate);
 
-export default App
+  useEffect(() => {
+    hydrate();
+  }, [hydrate]);
+
+  return <AppRouter />;
+};
+
+export default App;

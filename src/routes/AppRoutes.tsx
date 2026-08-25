@@ -3,6 +3,7 @@ import { LandingLayout, AuthLayout, DashboardLayout } from "@/layouts";
 import { DashboardHome, Login, NotFound, Signup } from "@/pages";
 import ProtectedRoute from "./ProtectedRoute";
 import GuestRoute from "./GuestRoute";
+import Session from "@/components/dashboard/Session";
 
 const AppRoutes = () => {
   return (
@@ -24,6 +25,7 @@ const AppRoutes = () => {
       <Route element={<ProtectedRoute />}>
         <Route path="/app" element={<DashboardLayout />}>
           <Route index element={<DashboardHome />} />
+          <Route path="session/:id" element={<Session />} />
         </Route>
       </Route>
 

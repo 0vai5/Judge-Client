@@ -7,6 +7,7 @@ import {
   type FunctionCall,
   Type, // <-- Step: enum needed for schema "type" fields (fixes error 6)
 } from "@google/genai";
+import cookie from "js-cookie";
 
 const GEMINI_LIVE_MODEL = "gemini-3.1-flash-live-preview";
 const BACKEND_TOKEN_URL = "http://localhost:5000/api/voice/token";
@@ -138,7 +139,7 @@ export default function GeminiVoiceTest() {
   const startSession = async () => {
     setStatus("connecting");
 
-    const jwt = localStorage.getItem("token");
+    const jwt = cookie.get("judge_token");
     const res = await fetch(BACKEND_TOKEN_URL, {
       headers: { Authorization: `Bearer ${jwt ?? ""}` },
       method: "POST",

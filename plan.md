@@ -1,0 +1,6 @@
+-> start with preSigning of the URL
+-> Upload
+-> Create with Resource
+-> Navigate to the session page
+-> create token
+-> start with talk

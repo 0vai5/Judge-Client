@@ -1,29 +1,26 @@
 import { Link } from "react-router-dom";
 import { buttonVariants } from "@/components/ui/button";
-import Logo from "@/components/Logo";
 import Navbar from "@/components/Navbar";
 
 const NotFound = () => {
   return (
     <>
       <Navbar />
-      <div className="flex min-h-[calc(100vh-4rem)] flex-col items-center justify-center gap-6 bg-background px-6 text-center">
-        <Logo className="h-8" />
-
-        <div>
-          <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">
-            404
-          </p>
-          <h1 className="font-heading mt-2 text-3xl">This page went quiet.</h1>
-          <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
-            Nothing lives here. It might have moved, or never existed.
-          </p>
-        </div>
-
-        <Link to="/" className={buttonVariants({ size: "lg" })}>
-          Back to safety
+      <section className="mx-auto flex min-h-[70vh] max-w-md flex-col items-center justify-center px-4 text-center">
+        <span className="font-mono text-xs tracking-wide text-muted-foreground">
+          404
+        </span>
+        <h1 className="mt-3 font-heading text-2xl font-extrabold text-foreground">
+          Nothing's explaining itself here.
+        </h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          That page doesn't exist, or the link's out of date. Nothing on your
+          end went wrong.
+        </p>
+        <Link to="/" className={buttonVariants({ className: "mt-6" })}>
+          Back to Explainly
         </Link>
-      </div>
+      </section>
     </>
   );
 };

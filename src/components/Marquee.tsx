@@ -23,15 +23,15 @@ const TopicMarquee = () => {
           {track.map((topic, i) => (
             <span
               key={`${topic}-${i}`}
-              className="font-heading text-lg font-[500] whitespace-nowrap text-muted-foreground/70"
+              className="font-heading text-lg font-medium whitespace-nowrap text-muted-foreground/70"
             >
               {topic}
             </span>
           ))}
         </div>
         {/* fade edges so the loop doesn't cut off hard */}
-        <div className="pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-background to-transparent" />
-        <div className="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-background to-transparent" />
+        <div className="pointer-events-none absolute inset-y-0 left-0 w-16 bg-linear-to-r from-background to-transparent" />
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-16 bg-linear-to-l from-background to-transparent" />
       </div>
 
       <style>{`

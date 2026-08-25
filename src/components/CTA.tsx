@@ -8,7 +8,7 @@ const CTA = () => {
         <p className="font-mono text-xs tracking-wide text-muted-foreground uppercase">
           Why this exists
         </p>
-        <h2 className="mt-3 font-heading text-2xl font-[800] text-foreground sm:text-3xl">
+        <h2 className="mt-3 font-heading text-2xl font-extrabold text-foreground sm:text-3xl">
           I went looking for something like this in 2023. I didn't find it.
         </h2>
         <p className="mx-auto mt-3 max-w-lg text-sm text-muted-foreground sm:text-base">

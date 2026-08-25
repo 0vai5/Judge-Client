@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 const Hero = () => {
   return (
     <section className="mx-auto max-w-3xl px-4 pt-20 pb-16 text-center sm:pt-28">
-      <h1 className="font-heading text-4xl leading-tight font-[900] text-foreground sm:text-5xl">
+      <h1 className="font-heading text-4xl leading-tight font-extrabold text-foreground sm:text-5xl">
         Teach it. Learn it.
       </h1>
       <p className="mx-auto mt-4 max-w-xl text-base text-muted-foreground sm:text-lg">
@@ -43,7 +43,7 @@ const Hero = () => {
           </p>
         </div>
 
-        <div className="my-4 flex items-center gap-2 pl-[3.25rem]">
+        <div className="my-4 flex items-center gap-2 pl-13">
           <span
             aria-hidden
             className="h-2 w-2 rounded-full bg-primary motion-safe:animate-pulse motion-reduce:animate-none"

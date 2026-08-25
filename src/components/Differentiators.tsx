@@ -38,7 +38,7 @@ const ITEMS: DifferentiatorItem[] = [
 const Differentiators = () => {
   return (
     <section id="how-it-works" className="mx-auto max-w-4xl px-4 py-20">
-      <h2 className="text-center font-heading text-2xl font-[800] text-foreground sm:text-3xl">
+      <h2 className="text-center font-heading text-2xl font-extrabold text-foreground sm:text-3xl">
         What's actually different
       </h2>
 
@@ -54,7 +54,7 @@ const Differentiators = () => {
               className="text-primary"
               aria-hidden
             />
-            <h3 className="mt-3 font-heading text-base font-[700] text-foreground">
+            <h3 className="mt-3 font-heading text-base font-bold text-foreground">
               {title}
             </h3>
             <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">

@@ -4,13 +4,14 @@ import { DashboardHome, Login, NotFound, Signup } from "@/pages";
 import ProtectedRoute from "./ProtectedRoute";
 import GuestRoute from "./GuestRoute";
 import Session from "@/components/dashboard/Session";
+import Landing from "@/pages/Landing";
 
 const AppRoutes = () => {
   return (
     <Routes>
       {/* Landing Routes — no guard needed */}
       <Route path="/" element={<LandingLayout />}>
-        {/* <Route index element={<LandingPage />} /> */}
+        <Route index element={<Landing />} />
       </Route>
 
       {/* Auth Routes — logged-in users bounced to dashboard */}

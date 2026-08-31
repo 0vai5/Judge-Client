@@ -6,6 +6,7 @@ import { List, X } from "@phosphor-icons/react";
 import { useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import Logo from "./Logo";
+import { ModeToggle } from "./mode-toggle";
 
 const NAV_LINKS = [
   { label: "How it works", href: "#how-it-works" },
@@ -55,6 +56,7 @@ function Navbar() {
                 </Link>
               </>
             )}
+            <ModeToggle />
           </div>
 
           <Button

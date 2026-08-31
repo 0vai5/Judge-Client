@@ -1,15 +1,19 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { FileText, UploadSimple } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import {
   presignFiles,
   startTopicWithResources,
   uploadFileToS3,
 } from "@/services/resource.service";
-import {
-  ACCEPTED_EXTENSIONS,
-  type UploadStage,
-} from "@/types/resource.types";
+import { ACCEPTED_EXTENSIONS, type UploadStage } from "@/types/resource.types";
+
+const formatSize = (bytes: number) => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
 
 const ResourceUploadFlow = () => {
   const navigate = useNavigate();
@@ -43,17 +47,11 @@ const ResourceUploadFlow = () => {
       setStage("uploading");
 
       const presigned = await presignFiles(
-        files.map((f) => ({
-          name: f.name,
-          size: f.size,
-          contentType: f.type,
-        })),
+        files.map((f) => ({ name: f.name, size: f.size, contentType: f.type })),
       );
 
       await Promise.all(
-        files.map((file, i) =>
-          uploadFileToS3(file, presigned[i].presignedUrl),
-        ),
+        files.map((file, i) => uploadFileToS3(file, presigned[i].presignedUrl)),
       );
 
       setStage("processing");
@@ -63,7 +61,6 @@ const ResourceUploadFlow = () => {
         note,
       );
 
-      // Placeholder route — swap this once your live-session route exists.
       navigate(`/app/session/${result.session.id}`);
     } catch (err) {
       setStage("error");
@@ -77,13 +74,14 @@ const ResourceUploadFlow = () => {
 
   if (stage === "uploading" || stage === "processing") {
     return (
-      <div className="rounded-2xl border border-border bg-card p-8 text-center">
-        <p className="font-heading text-lg">
+      <div className="rounded-2xl border border-border bg-card px-8 py-12 text-center">
+        <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
+        <p className="mt-4 font-heading text-lg">
           {stage === "uploading" ? "Uploading your files" : "Reading through it"}
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
           {stage === "uploading"
-            ? "Sending to storage — this stays on your device until it's done."
+            ? "Sending to storage — stays on your device until it's done."
             : "Pulling out the topic and getting it ready to explain."}
         </p>
       </div>
@@ -91,13 +89,7 @@ const ResourceUploadFlow = () => {
   }
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-8">
-      <p className="font-heading text-lg">Nothing to revisit yet</p>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Upload something you're studying — notes, a chapter, a handout — and
-        we'll turn it into your first topic.
-      </p>
-
+    <div className="rounded-2xl border border-border bg-card p-6">
       <input
         ref={inputRef}
         type="file"
@@ -107,24 +99,36 @@ const ResourceUploadFlow = () => {
         className="hidden"
       />
 
-      <div className="mt-6 flex flex-col gap-3">
-        <Button
-          variant="outline"
+      {files.length === 0 ? (
+        <button
           onClick={() => inputRef.current?.click()}
-          className="w-fit"
+          className="flex w-full flex-col items-center gap-3 rounded-xl border border-dashed border-border py-12 text-center transition-colors hover:border-primary/50 hover:bg-muted/50"
         >
-          {files.length > 0 ? "Change files" : "Choose files"}
-        </Button>
-
-        {files.length > 0 && (
-          <ul className="text-sm text-muted-foreground">
+          <UploadSimple className="h-6 w-6 text-muted-foreground" />
+          <span className="text-sm">
+            <span className="text-primary">Choose files</span>{" "}
+            <span className="text-muted-foreground">
+              — notes, a chapter, a handout
+            </span>
+          </span>
+        </button>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <ul className="flex flex-col gap-2">
             {files.map((f) => (
-              <li key={f.name}>{f.name}</li>
+              <li
+                key={f.name}
+                className="flex items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm"
+              >
+                <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <span className="flex-1 truncate">{f.name}</span>
+                <span className="text-xs text-muted-foreground">
+                  {formatSize(f.size)}
+                </span>
+              </li>
             ))}
           </ul>
-        )}
 
-        {files.length > 0 && (
           <textarea
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -132,27 +136,28 @@ const ResourceUploadFlow = () => {
             rows={3}
             className="rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
           />
-        )}
 
-        {stage === "error" && (
-          <p className="text-sm text-destructive">{errorMessage}</p>
-        )}
+          {stage === "error" && (
+            <p className="text-sm text-destructive">{errorMessage}</p>
+          )}
 
-        <div className="flex gap-2">
-          <Button
-            onClick={handleSubmit}
-            disabled={files.length === 0}
-            className="w-fit"
-          >
-            {stage === "error" ? "Try again" : "Start this topic"}
-          </Button>
-          {files.length > 0 && (
+          <div className="flex gap-2">
+            <Button onClick={handleSubmit} className="w-fit">
+              {stage === "error" ? "Try again" : "Start this topic"}
+            </Button>
             <Button variant="ghost" onClick={reset} className="w-fit">
               Clear
             </Button>
-          )}
+            <Button
+              variant="ghost"
+              onClick={() => inputRef.current?.click()}
+              className="w-fit"
+            >
+              Add more
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

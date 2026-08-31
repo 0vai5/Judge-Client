@@ -20,3 +20,10 @@ export const postTranscriptMessage = async (
   });
   return data.data.message as TranscriptMessageRecord;
 };
+
+export const getSessionMessages = async (
+  sessionId: string,
+): Promise<TranscriptMessageRecord[]> => {
+  const { data } = await api.get(`/transcriptMessages/session/${sessionId}`);
+  return data.data.messages as TranscriptMessageRecord[];
+};

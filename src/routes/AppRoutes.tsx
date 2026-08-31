@@ -3,7 +3,7 @@ import { LandingLayout, AuthLayout, DashboardLayout } from "@/layouts";
 import { DashboardHome, Login, NotFound, Signup } from "@/pages";
 import ProtectedRoute from "./ProtectedRoute";
 import GuestRoute from "./GuestRoute";
-import Session from "@/components/dashboard/Session";
+import Session from "@/pages/Session";
 import Landing from "@/pages/Landing";
 
 const AppRoutes = () => {

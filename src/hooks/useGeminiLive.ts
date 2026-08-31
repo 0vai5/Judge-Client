@@ -1,26 +1,23 @@
-import { useRef, useState, useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   GoogleGenAI,
   Modality,
   LiveServerMessage,
   Session,
   type FunctionCall,
-  Type, // <-- Step: enum needed for schema "type" fields (fixes error 6)
+  Type,
 } from "@google/genai";
-import cookie from "js-cookie";
+import { getVoiceToken } from "@/services/voice.service";
 
 const GEMINI_LIVE_MODEL = "gemini-3.1-flash-live-preview";
-const BACKEND_TOKEN_URL = "http://localhost:5000/api/voice/token";
 
-interface ClarifyingQuestionArgs {
+export interface ClarifyingQuestion {
   subject: string;
   concept: string;
   question: string;
 }
 
-function isClarifyingQuestionArgs(
-  value: unknown,
-): value is ClarifyingQuestionArgs {
+function isClarifyingQuestionArgs(value: unknown): value is ClarifyingQuestion {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
   return (
@@ -30,19 +27,12 @@ function isClarifyingQuestionArgs(
   );
 }
 
-interface VoiceTokenResponse {
-  data: { token: string };
-}
-
-// --- Step: fixes error 6 ---
-// Every "type" field now uses the Type enum instead of a raw string,
-// which is what Schema actually requires.
 const askClarifyingQuestionTool = {
   functionDeclarations: [
     {
       name: "ask_clarifying_question",
       description:
-        "Call this when the student's explanation is vague, skips a step, or glosses over something important. Ask a subject-appropriate follow-up question.",
+        "Call this when the student's explanation is vague, skips a step, or glosses over something important.",
       parameters: {
         type: Type.OBJECT,
         properties: {
@@ -52,13 +42,11 @@ const askClarifyingQuestionTool = {
           },
           concept: {
             type: Type.STRING,
-            description:
-              "The specific concept being questioned, e.g. 'why pressure changes'",
+            description: "The specific concept being questioned",
           },
           question: {
             type: Type.STRING,
-            description:
-              "The actual follow-up question to ask the student out loud",
+            description: "The follow-up question to ask out loud",
           },
         },
         required: ["subject", "concept", "question"],
@@ -67,21 +55,6 @@ const askClarifyingQuestionTool = {
   ],
 };
 
-const SYSTEM_INSTRUCTION = `You are a curious, slightly-challenging student listening to someone explain a topic out loud.
-
-CRITICAL RULE: When you notice a genuine gap — a skipped step, unsupported claim, or vague "and then it just works" moment — you MUST call the ask_clarifying_question function. Do NOT ask the question out loud in speech. The function call IS how you ask the question; speaking it defeats the purpose.
-
-Otherwise:
-- Stay quiet and let the student talk through their explanation naturally.
-- Don't call the function more than once every 30-45 seconds of speech.
-- For physics/chemistry, bias toward asking for a numerical or an equation.
-- For maths, bias toward a worked step or proof.
-- For general topics, bias toward a plain "why" or "what happens if" follow-up.
-- Never say "incorrect" — stay curious.`;
-
-// --- Step: fixes error 5 ---
-// Widened to Float32Array<ArrayBufferLike> since that's what
-// AudioBuffer.getChannelData() actually returns in current lib.dom types.
 function encodePCM16(float32: Float32Array<ArrayBufferLike>): string {
   const buffer = new ArrayBuffer(float32.length * 2);
   const view = new DataView(buffer);
@@ -94,8 +67,6 @@ function encodePCM16(float32: Float32Array<ArrayBufferLike>): string {
   return btoa(binary);
 }
 
-// This one already returns a plain ArrayBuffer-backed Float32Array
-// (via `new Float32Array(number)`), so copyToChannel accepts it as-is.
 function decodePCM16(base64: string): Float32Array<ArrayBuffer> {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -108,19 +79,30 @@ function decodePCM16(base64: string): Float32Array<ArrayBuffer> {
   return float32;
 }
 
-export default function GeminiVoiceTest() {
-  // --- Step: fixes errors 1/2/3/4 ---
-  // Generic stays on the same line as the call — no multi-line <...>.
-  const [status, setStatus] = useState<
-    "idle" | "connecting" | "connected" | "error" | "closed"
-  >("idle");
+export type GeminiLiveStatus =
+  | "idle"
+  | "connecting"
+  | "connected"
+  | "error"
+  | "closed";
+
+export function useGeminiLive(
+  sessionId: string,
+  onTurnComplete: (role: "user" | "assistant", content: string) => void,
+) {
+  const [status, setStatus] = useState<GeminiLiveStatus>("idle");
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const [clarifyingQuestions, setClarifyingQuestions] = useState<
-    ClarifyingQuestionArgs[]
+    ClarifyingQuestion[]
   >([]);
 
   const sessionRef = useRef<Session | null>(null);
+  const inputCtxRef = useRef<AudioContext | null>(null);
   const outputCtxRef = useRef<AudioContext | null>(null);
   const nextPlayTimeRef = useRef(0);
+  const inputBufferRef = useRef("");
+  const outputBufferRef = useRef("");
+  const speakingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const playChunk = useCallback((base64: string, ctx: AudioContext) => {
     const float32 = decodePCM16(base64);
@@ -134,24 +116,25 @@ export default function GeminiVoiceTest() {
     const startAt = Math.max(nextPlayTimeRef.current, ctx.currentTime);
     source.start(startAt);
     nextPlayTimeRef.current = startAt + buffer.duration;
+
+    setIsSpeaking(true);
+    if (speakingTimeoutRef.current) clearTimeout(speakingTimeoutRef.current);
+    speakingTimeoutRef.current = setTimeout(
+      () => setIsSpeaking(false),
+      (nextPlayTimeRef.current - ctx.currentTime) * 1000 + 150,
+    );
   }, []);
 
-  const startSession = async () => {
+  const startSession = useCallback(async () => {
+    if (!sessionId) return;
     setStatus("connecting");
 
-    const jwt = cookie.get("judge_token");
-    const res = await fetch(BACKEND_TOKEN_URL, {
-      headers: { Authorization: `Bearer ${jwt ?? ""}` },
-      method: "POST",
-      body: JSON.stringify({}),
-    });
-
-    const { data } = (await res.json()) as VoiceTokenResponse;
-
-    const ai = new GoogleGenAI({ apiKey: data.token });
+    const { token } = await getVoiceToken(sessionId);
+    const ai = new GoogleGenAI({ apiKey: token });
 
     const inputCtx = new AudioContext({ sampleRate: 16000 });
     const outputCtx = new AudioContext({ sampleRate: 24000 });
+    inputCtxRef.current = inputCtx;
     outputCtxRef.current = outputCtx;
     nextPlayTimeRef.current = outputCtx.currentTime;
 
@@ -160,15 +143,17 @@ export default function GeminiVoiceTest() {
       config: {
         responseModalities: [Modality.AUDIO],
         tools: [askClarifyingQuestionTool],
-        // toolConfig removed — not respected by Live API, was doing nothing
-        systemInstruction: SYSTEM_INSTRUCTION,
-        // --- Step: force the model to actually consider calling the tool ---
-        // AUTO lets the model ignore the tool entirely, which is what's happening now.
-        // ANY forces it to pick from the declared functions when it decides to act,
-        // rather than defaulting to a plain audio reply every time.
+        // systemInstruction is NOT set here — it's locked into the ephemeral
+        // token server-side (voice.controller.ts), built from the session's
+        // topic. Client-supplied config can be ignored by ephemeral tokens,
+        // so this has to be set at token-creation time, not here.
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
         toolConfig: {
           functionCallingConfig: {
-            mode: "ANY",
+            // ANY is unsupported by the Live API — AUTO + a directive system
+            // instruction ("you MUST call...") is the only reliable path.
+            mode: "AUTO",
             allowedFunctionNames: ["ask_clarifying_question"],
           },
         },
@@ -176,24 +161,17 @@ export default function GeminiVoiceTest() {
       callbacks: {
         onopen: () => setStatus("connected"),
         onmessage: (message: LiveServerMessage) => {
-          // --- Step: temporary raw log to confirm message shape while debugging ---
-          console.log("RAW MESSAGE:", JSON.stringify(message, null, 2));
-
           const rawFunctionCalls: FunctionCall[] | undefined =
             message.toolCall?.functionCalls;
 
           if (Array.isArray(rawFunctionCalls) && rawFunctionCalls.length > 0) {
-            const validatedQuestions: ClarifyingQuestionArgs[] = [];
-
+            const validated: ClarifyingQuestion[] = [];
             for (const call of rawFunctionCalls) {
               if (!isClarifyingQuestionArgs(call.args)) {
                 console.warn("Malformed tool-call args, skipping:", call.args);
                 continue;
               }
-
-              console.log("Clarifying question fired:", call.args);
-              validatedQuestions.push(call.args);
-
+              validated.push(call.args);
               session.sendToolResponse({
                 functionResponses: [
                   {
@@ -204,12 +182,8 @@ export default function GeminiVoiceTest() {
                 ],
               });
             }
-
-            if (validatedQuestions.length > 0) {
-              setClarifyingQuestions((prev) => [
-                ...prev,
-                ...validatedQuestions,
-              ]);
+            if (validated.length > 0) {
+              setClarifyingQuestions((prev) => [...prev, ...validated]);
             }
             return;
           }
@@ -219,6 +193,23 @@ export default function GeminiVoiceTest() {
           );
           if (audioPart?.inlineData?.data) {
             playChunk(audioPart.inlineData.data, outputCtx);
+          }
+
+          const inputDelta = message.serverContent?.inputTranscription?.text;
+          if (inputDelta) inputBufferRef.current += inputDelta;
+
+          const outputDelta = message.serverContent?.outputTranscription?.text;
+          if (outputDelta) outputBufferRef.current += outputDelta;
+
+          if (message.serverContent?.turnComplete) {
+            const userText = inputBufferRef.current.trim();
+            const assistantText = outputBufferRef.current.trim();
+
+            if (userText) onTurnComplete("user", userText);
+            if (assistantText) onTurnComplete("assistant", assistantText);
+
+            inputBufferRef.current = "";
+            outputBufferRef.current = "";
           }
         },
         onerror: (e: unknown) => {
@@ -244,31 +235,16 @@ export default function GeminiVoiceTest() {
 
     source.connect(processor);
     processor.connect(inputCtx.destination);
-  };
+  }, [sessionId, onTurnComplete, playChunk]);
 
-  const stopSession = () => {
+  const stopSession = useCallback(() => {
     sessionRef.current?.close();
     outputCtxRef.current?.close();
+    inputCtxRef.current?.close();
+    if (speakingTimeoutRef.current) clearTimeout(speakingTimeoutRef.current);
     setStatus("idle");
-  };
+    setIsSpeaking(false);
+  }, []);
 
-  return (
-    <div>
-      <p>Status: {status}</p>
-      <button onClick={startSession} disabled={status === "connected"}>
-        Start Session
-      </button>
-      <button onClick={stopSession} disabled={status !== "connected"}>
-        Stop
-      </button>
-
-      <ul>
-        {clarifyingQuestions.map((q, i) => (
-          <li key={`${q.concept}-${i}`}>
-            [{q.subject}] {q.concept}: {q.question}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  return { status, isSpeaking, clarifyingQuestions, startSession, stopSession };
 }
